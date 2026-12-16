@@ -7,8 +7,8 @@
   "use strict";
 
   const ZOOM_HALF = 0.45; // seconds on each side of t_mid
-  const STORAGE_PREFIX = "stellasaurus_phonetic_quiz_v52:";
-  const META_KEY = "stellasaurus_phonetic_quiz_v52_meta";
+  const STORAGE_PREFIX = "stellasaurus_phonetic_quiz_v52_300:";
+  const META_KEY = "stellasaurus_phonetic_quiz_v52_300_meta";
 
   const state = {
     data: null,
@@ -528,7 +528,7 @@
     const ans = state.answers[item.id] || {};
 
     $("langPill").textContent = `${item.lang_name} (${item.lang_code})`;
-    $("itemPill").textContent = `Round ${item.round_idx}/20 · Item ${item.item_in_round}/25 (Global ${state.currentIdx + 1}/500)`;
+    $("itemPill").textContent = `Round ${item.round_idx}/${state.data.rounds.length} · Item ${item.item_in_round}/${round.item_ids.length} (Global ${state.currentIdx + 1}/${state.data.items.length})`;
     $("ctxPill").textContent = `${item.context_label} [${item.context_cell}]`;
     $("timePill").textContent = `target @ ${item.t_mid.toFixed(2)} s / ${item.dur.toFixed(2)} s`;
 
@@ -613,7 +613,7 @@
     const round = state.roundsByIdx.get(item.round_idx);
     const doneInRound = round.item_ids.filter((id) => state.answers[id]?.choice).length;
     if (doneInRound === round.item_ids.length) {
-      showToast(`Round ${item.round_idx} complete (${doneInRound}/25)!`);
+      showToast(`Round ${item.round_idx} complete (${doneInRound}/${round.item_ids.length})!`);
     }
 
     if (state.autoAdvance && state.currentIdx < state.data.items.length - 1) {
@@ -730,7 +730,7 @@
     $("resumeBtn").onclick = () => {
       const idx = state.data.items.findIndex((it) => !(state.answers[it.id] && state.answers[it.id].choice));
       if (idx >= 0) goToItem(idx);
-      else showToast("All 500 items are answered! Click Download Results.");
+      else showToast(`All ${state.data.items.length} items are answered! Click Download Results.`);
     };
 
     $("annotatorInput").onchange = (e) => {
