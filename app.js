@@ -20,10 +20,11 @@
     slowMode: false,
     autoAdvance: true,
     audioCtx: null,
-    bufferCache: new Map(), // audio path -> AudioBuffer
+    bufferCache: new Map(), // audio path -> { buf: AudioBuffer, blobUrl: string }
     activeSource: null,
+    activeHtmlAudio: null,
     playAnimId: null,
-    playInfo: null, // { startCtxTime, offsetSec, rate, winStart, winEnd }
+    playInfo: null, // { startCtxTime, offsetSec, rate, endSec, htmlAudio }
   };
 
   const $ = (id) => document.getElementById(id);
@@ -99,6 +100,10 @@
       try { state.activeSource.disconnect(); } catch (_) {}
       state.activeSource = null;
     }
+    if (state.activeHtmlAudio) {
+      try { state.activeHtmlAudio.pause(); } catch (_) {}
+      state.activeHtmlAudio = null;
+    }
     if (state.playAnimId) {
       cancelAnimationFrame(state.playAnimId);
       state.playAnimId = null;
@@ -106,7 +111,7 @@
     state.playInfo = null;
   }
 
-  async function loadAudioBuffer(audioPath) {
+  async function loadAudioEntry(audioPath) {
     if (state.bufferCache.has(audioPath)) {
       return state.bufferCache.get(audioPath);
     }
@@ -114,14 +119,30 @@
     const resp = await fetch(audioPath);
     if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${audioPath}`);
     const arr = await resp.arrayBuffer();
-    const buf = await ctx.decodeAudioData(arr);
+    const blobUrl = URL.createObjectURL(new Blob([arr], { type: "audio/wav" }));
+    const buf = await ctx.decodeAudioData(arr.slice(0));
+    const entry = { buf, blobUrl };
     // Keep cache bounded to ~40 clips
     if (state.bufferCache.size > 40) {
       const firstKey = state.bufferCache.keys().next().value;
+      const old = state.bufferCache.get(firstKey);
+      if (old && old.blobUrl) URL.revokeObjectURL(old.blobUrl);
       state.bufferCache.delete(firstKey);
     }
-    state.bufferCache.set(audioPath, buf);
-    return buf;
+    state.bufferCache.set(audioPath, entry);
+    return entry;
+  }
+
+  async function loadAudioBuffer(audioPath) {
+    return (await loadAudioEntry(audioPath)).buf;
+  }
+
+  function getHtmlAudio() {
+    if (!state._htmlAudioEl) {
+      state._htmlAudioEl = new Audio();
+      state._htmlAudioEl.preload = "auto";
+    }
+    return state._htmlAudioEl;
   }
 
   function prefetchAround(idx) {
@@ -352,7 +373,8 @@
     const item = state.data.items[state.currentIdx];
     stopPlayback();
     try {
-      const buf = await loadAudioBuffer(item.audio);
+      const entry = await loadAudioEntry(item.audio);
+      const buf = entry.buf;
       const ctx = ensureAudioCtx();
       const [w0, w1] = getZoomWindow(item);
       let startSec = 0;
@@ -364,15 +386,7 @@
         startSec = customStartSec;
         durSec = Math.max(0.05, buf.duration - startSec);
       }
-
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const rate = state.slowMode ? 0.5 : 1.0;
-      src.playbackRate.value = rate;
-      src.connect(ctx.destination);
-      const t0 = ctx.currentTime;
-      src.start(0, startSec, durSec);
-      state.activeSource = src;
+      const endSec = Math.min(buf.duration, startSec + durSec);
 
       // Track replay counts inside item answer slot if already answered (or temporary counter)
       item._replays = item._replays || { zoom: 0, full: 0 };
@@ -383,7 +397,55 @@
         state.answers[item.id].replays_full = item._replays.full;
       }
 
-      state.playInfo = { startCtxTime: t0, offsetSec: startSec, rate, endSec: startSec + durSec };
+      if (state.slowMode) {
+        // Pitch- and formant-preserving 0.5x playback via browser native WSOLA / CoreAudio TimePitch
+        const audioEl = getHtmlAudio();
+        if (audioEl.src !== entry.blobUrl) {
+          audioEl.src = entry.blobUrl;
+          await new Promise((resolve, reject) => {
+            audioEl.onloadedmetadata = () => resolve();
+            audioEl.onerror = () => reject(new Error("Audio element load failed"));
+          });
+        }
+        audioEl.preservesPitch = true;
+        audioEl.webkitPreservesPitch = true;
+        audioEl.mozPreservesPitch = true;
+        audioEl.playbackRate = 0.5;
+        audioEl.currentTime = startSec;
+        state.activeHtmlAudio = audioEl;
+        await audioEl.play();
+
+        state.playInfo = { htmlAudio: audioEl, endSec };
+        const tickSlow = () => {
+          if (!state.playInfo || state.activeHtmlAudio !== audioEl) return;
+          const curSec = audioEl.currentTime;
+          if (audioEl.ended || audioEl.paused || curSec >= endSec - 0.005) {
+            stopPlayback();
+            renderVisualization(buf, item, null);
+            return;
+          }
+          renderVisualization(buf, item, curSec);
+          state.playAnimId = requestAnimationFrame(tickSlow);
+        };
+        state.playAnimId = requestAnimationFrame(tickSlow);
+        audioEl.onended = () => {
+          if (state.activeHtmlAudio === audioEl) {
+            stopPlayback();
+            renderVisualization(buf, item, null);
+          }
+        };
+        return;
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.playbackRate.value = 1.0;
+      src.connect(ctx.destination);
+      const t0 = ctx.currentTime;
+      src.start(0, startSec, durSec);
+      state.activeSource = src;
+
+      state.playInfo = { startCtxTime: t0, offsetSec: startSec, rate: 1.0, endSec };
       const tick = () => {
         if (!state.playInfo) return;
         const curSec = state.playInfo.offsetSec + (ctx.currentTime - state.playInfo.startCtxTime) * state.playInfo.rate;
@@ -655,7 +717,7 @@
     $("slowBtn").onclick = () => {
       state.slowMode = !state.slowMode;
       $("slowBtn").classList.toggle("active", state.slowMode);
-      $("slowBtn").textContent = state.slowMode ? "0.5× Slow (ON)" : "0.5× Slow";
+      $("slowBtn").textContent = state.slowMode ? "0.5× Slow · Pitch Kept (ON)" : "0.5× Slow · Pitch Kept";
     };
 
     $("prevBtn").onclick = () => goToItem(state.currentIdx - 1);
