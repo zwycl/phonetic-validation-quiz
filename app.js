@@ -479,6 +479,14 @@
       .replace(/\[([^\]]+)\]/g, '<span class="ipa-target">$1</span>');
   }
 
+  function highlightDoubleBrackets(str) {
+    return String(str || "—")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\[\[([^\]]+)\]\]/g, '<span class="ortho-target">$1</span>');
+  }
+
   function countAnswered() {
     let n = 0;
     for (const it of state.data.items) {
@@ -534,6 +542,16 @@
 
     $("ruleHeader").textContent = `Proposed contrast: ${item.proposed_rule}`;
     $("ruleDesc").textContent = item.rule_description;
+    if (item.text_is_excerpt) {
+      $("orthoLabel").textContent = item.text_has_word_highlight
+        ? "Utterance text (full sentence, 8 s audio excerpt, highlighted word contains target)"
+        : "Utterance text (full sentence, 8 s audio excerpt)";
+    } else if (item.text_has_word_highlight) {
+      $("orthoLabel").textContent = "Utterance text (highlighted word contains target)";
+    } else {
+      $("orthoLabel").textContent = "Utterance text";
+    }
+    $("orthoText").innerHTML = highlightDoubleBrackets(item.orthographic_marked || item.orthographic_text || "—");
     $("ipaLocal").innerHTML = highlightBrackets(item.local_ipa);
     $("ipaFull").innerHTML = highlightBrackets(item.full_ipa);
 
