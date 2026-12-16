@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phonetic Label Validation Quiz (500 Items)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1 id="projectTitle">Phonetic Label Validation Quiz</h1>
+      <span id="overallBadge" class="badge">0 / 500 done</span>
+    </div>
+    <div class="toolbar">
+      <input id="annotatorInput" class="annotator-input" type="text" placeholder="Your name / ID" aria-label="Annotator name" />
+      <button id="resumeBtn" class="btn" title="Jump to next unanswered item">Next Unanswered</button>
+      <button id="saveFileBtn" class="btn" title="Save local backup JSON to your computer">Save Backup</button>
+      <button id="loadFileBtn" class="btn" title="Load a previously saved backup JSON">Load Backup</button>
+      <input id="loadFileInput" type="file" accept=".json" class="hidden" />
+      <button id="exportCsvBtn" class="btn primary" title="Download CSV + JSON to send back">Download Results</button>
+      <button id="uploadOnlineBtn" class="btn success hidden" title="Submit your annotations online">Submit Online</button>
+    </div>
+  </header>
+  <div class="progress-strip"><div id="progressFill" class="progress-fill"></div></div>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>20 Rounds (25 each)</h2>
+        <span id="roundsDoneCount" class="rcount">0/20</span>
+      </div>
+      <div id="roundList"></div>
+    </aside>
+
+    <section class="main-card" id="quizCard">
+      <div class="card-meta">
+        <div class="meta-pills">
+          <span id="langPill" class="pill lang">Loading…</span>
+          <span id="itemPill" class="pill">Item 1 / 500</span>
+          <span id="ctxPill" class="pill">Context</span>
+          <span id="timePill" class="pill">0.00 s</span>
+        </div>
+        <div id="savedIndicator" class="badge done hidden">Saved locally</div>
+      </div>
+
+      <div class="rule-box">
+        <div class="rule-title" id="ruleHeader">Proposed contrast</div>
+        <p class="rule-desc" id="ruleDesc">Loading quiz items…</p>
+      </div>
+
+      <div class="ipa-box">
+        <div class="ipa-label">Target segment in local context (highlighted symbol)</div>
+        <div class="ipa-local" id="ipaLocal">—</div>
+        <div class="ipa-label">Full utterance IPA</div>
+        <div class="ipa-full" id="ipaFull">—</div>
+      </div>
+
+      <div class="viz-wrap">
+        <div class="viz-header">
+          <div class="audio-controls">
+            <button id="playZoomBtn" class="btn primary">▶ Play Target (±0.45 s)</button>
+            <button id="playFullBtn" class="btn">▶ Play Full Clip</button>
+            <button id="stopBtn" class="btn">■ Stop</button>
+            <button id="slowBtn" class="btn" title="Toggle 0.5x playback speed">0.5× Slow</button>
+          </div>
+          <span class="viz-hint">Wideband 0–8 kHz spectrogram · amber band = target segment · click spectrogram to scrub</span>
+        </div>
+        <canvas id="vizCanvas" width="840" height="200"></canvas>
+      </div>
+
+      <div class="choices-grid" id="choicesGrid"></div>
+
+      <div class="note-row">
+        <input id="noteInput" type="text" placeholder="Optional phonetic note (e.g., background noise, alignment offset, intermediate quality)…" />
+      </div>
+
+      <div class="nav-row">
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button id="prevBtn" class="btn">← Previous</button>
+          <button id="nextBtn" class="btn primary">Next →</button>
+        </div>
+        <label class="checkbox-label">
+          <input id="autoAdvanceChk" type="checkbox" checked />
+          Auto-advance after choice
+        </label>
+      </div>
+
+      <div class="dot-strip" id="dotStrip" aria-label="Items in current round"></div>
+
+      <div class="status-bar">
+        <span id="autosaveStatus">Progress saves automatically in this browser.</span>
+        <span id="audioStatus">Audio ready</span>
+      </div>
+
+      <div class="shortcuts">
+        <strong>Shortcuts:</strong>
+        <kbd>Space</kbd> Play target &nbsp;·&nbsp;
+        <kbd>F</kbd> Play full clip &nbsp;·&nbsp;
+        <kbd>S</kbd> Toggle 0.5× speed &nbsp;·&nbsp;
+        <kbd>1</kbd>–<kbd>4</kbd> Choose sound &nbsp;·&nbsp;
+        <kbd>0</kbd> Other / Unclear &nbsp;·&nbsp;
+        <kbd>←</kbd>/<kbd>→</kbd> Navigate
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
