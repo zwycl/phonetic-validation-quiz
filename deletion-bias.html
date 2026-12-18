@@ -29,15 +29,43 @@
           <p>
             On unseen multilingual recordings, greedy CTC decoding drops far more sounds than it adds.
             On English benchmarks, the opposite pattern appears.
-            Select any open-license recording below to inspect the wideband spectrogram, the 50 Hz CTC blank and phone probabilities, and a live decoding threshold slider.
+            Explore 30 open-license recordings across 21 languages with synced wideband spectrograms, 50 Hz CTC probabilities, a live threshold slider, and a per-recording error tradeoff curve.
           </p>
         </div>
-        <div class="db-mode-toggle" role="group" aria-label="Benchmark decoder toggle">
-          <button id="benchGreedyBtn" class="btn active">Greedy CTC</button>
-          <button id="benchRegBtn" class="btn">Adaptive (reg:32:1.0:0.675)</button>
+        <div class="db-hero-controls">
+          <div class="db-mode-toggle" role="group" aria-label="Overview view switcher">
+            <button id="viewBenchBtn" class="btn active">By Benchmark</button>
+            <button id="viewClassBtn" class="btn">By Sound Class (54,652 utts)</button>
+          </div>
+          <div id="benchModeWrap" class="db-mode-toggle" role="group" aria-label="Benchmark decoder toggle">
+            <button id="benchGreedyBtn" class="btn active">Greedy CTC</button>
+            <button id="benchRegBtn" class="btn">Adaptive (reg:32:1.0:0.675)</button>
+          </div>
         </div>
       </div>
-      <div id="benchGrid" class="db-bench-grid"></div>
+
+      <div id="benchView">
+        <div id="benchGrid" class="db-bench-grid"></div>
+      </div>
+
+      <div id="classView" class="hidden">
+        <div class="db-class-layout">
+          <div>
+            <div style="font-size:12px; color:var(--muted); margin-bottom:6px;">
+              Light red bar shows Greedy CTC deletion rate across 54,652 multilingual utterances (DoReCo, Pangloss-21, East Tusom, and VoxAngeles). Dark red inner bar shows Adaptive decoding. Click any sound class to filter examples below.
+            </div>
+            <div id="classList" class="db-class-list"></div>
+          </div>
+          <div class="db-pos-box">
+            <h3>Position in utterance</h3>
+            <p class="db-pos-note">
+              Utterance edges suffer 30% to 45% higher deletion rates than medial segments across 1.3 million reference phones.
+            </p>
+            <div id="posList" style="display:flex; flex-direction:column; gap:6px; margin-bottom:9px;"></div>
+            <button id="filterEdgeBtn" class="btn" style="width:100%; font-size:12px;">Filter utterance-edge examples</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <main class="db-layout">
@@ -45,6 +73,11 @@
         <div class="sidebar-header">
           <h2>Interactive Examples</h2>
           <span id="exCountBadge" class="rcount">0</span>
+        </div>
+        <input id="searchInput" class="db-search-input" type="search" placeholder="Search language, corpus, or ID..." aria-label="Search examples" />
+        <div id="tagBanner" class="db-tag-banner hidden">
+          <span id="tagBannerText">Tag filter</span>
+          <button id="clearTagBtn" class="db-tag-clear" title="Clear sound-class filter">✕ Clear</button>
         </div>
         <div id="filterRow" class="db-filter-row"></div>
         <div id="exampleList"></div>
@@ -82,6 +115,7 @@
             <div class="audio-controls">
               <button id="playFullBtn" class="btn primary">▶ Play Full Clip</button>
               <button id="playFocusBtn" class="btn">▶ Play Highlighted Span</button>
+              <button id="jumpSplitBtn" class="btn hidden" title="Cycle through split-mass frames and play a short span around each">⚡ Inspect Split-Mass Frame</button>
               <button id="stopBtn" class="btn">■ Stop</button>
               <button id="slowBtn" class="btn" title="Toggle pitch-preserving 0.5x playback speed">0.5× Slow (Pitch Kept)</button>
             </div>
@@ -112,6 +146,18 @@
             <button id="presetAdaptive" class="btn">Adaptive reg:32:1.0:0.675</button>
             <button id="presetLow" class="btn">Low threshold 0.20</button>
           </div>
+
+          <div class="db-sweep-wrap">
+            <div class="db-sweep-header">
+              <span><strong>Threshold Tradeoff Curve (τ = 0.10 to 0.85)</strong> · Click the curve to jump τ</span>
+              <span class="db-legend" style="margin-top:0;">
+                <span class="db-legend-item"><span class="db-swatch" style="background:#dc2626;"></span>Deletions</span>
+                <span class="db-legend-item"><span class="db-swatch" style="background:#2563eb;"></span>Insertions</span>
+                <span class="db-legend-item"><span class="db-swatch" style="background:#0f172a;"></span>Total unit edits</span>
+              </span>
+            </div>
+            <canvas id="sweepCanvas" width="860" height="108"></canvas>
+          </div>
         </div>
 
         <div class="db-align-box">
@@ -130,7 +176,7 @@
         <div class="db-license-box" id="licenseBox"></div>
 
         <div class="status-bar">
-          <span id="dbFormulaNote">Adaptive rule: u = sum(P(non-blank) - P(top1)) / (sum(P(non-blank)) + 32), τ_u = clip(0.675 - u, 0.20, 0.70).</span>
+          <span id="dbFormulaNote">Adaptive rule u = sum(P(non-blank) - P(top1)) / (sum(P(non-blank)) + 32) and τ_u = clip(0.675 - u, 0.20, 0.70).</span>
           <span id="dbAudioStatus">Ready</span>
         </div>
       </section>

@@ -1,7 +1,8 @@
 /* Stellasaurus-L CTC Deletion Bias Explorer (Static GitHub Pages App)
+ * - 7-benchmark Del/Ins/Sub overview + 54,652-utterance phone-class & position deletion breakdown
  * - Synced Praat-style 0-8 kHz wideband spectrogram + 50 Hz CTC blank/phone probability trace
  * - Live threshold slider + Greedy / Marginal 0.50 / Adaptive reg:32:1.0:0.675 / Low 0.20 presets
- * - Real-time DP phonetic alignment against human reference transcriptions
+ * - Interactive per-recording threshold tradeoff curve (tau = 0.10 to 0.85) + split-mass frame jumper
  */
 (function () {
   "use strict";
@@ -24,16 +25,29 @@
     english_control: "English Control",
   };
 
+  const POS_LABELS = {
+    initial: "Utterance-initial",
+    medial: "Utterance-medial",
+    final: "Utterance-final",
+  };
+
   const state = {
     data: null,
+    heroView: "bench", // "bench" | "class"
     benchMode: "greedy", // "greedy" | "reg:32:1.0:0.675"
     filterCat: "all",
+    filterTag: null, // optional sound-class / phenomenon tag
+    filterTagLabel: "",
+    searchQuery: "",
     visibleIndices: [],
     currentIdx: 0,
     liveMode: "marginal", // "greedy" | "marginal"
     liveTau: 0.50,
     slowMode: false,
     hoverFrame: null,
+    splitCursor: 0,
+    sweepCacheId: null,
+    sweepPoints: [],
     audioCtx: null,
     bufferCache: new Map(),
     activeSource: null,
@@ -111,7 +125,7 @@
     return entry;
   }
 
-  async function playClip(mode, customStart = null) {
+  async function playClip(mode, customStart = null, customEnd = null) {
     const ex = state.data.examples[state.currentIdx];
     stopPlayback();
     try {
@@ -129,6 +143,9 @@
         }
       } else if (customStart !== null) {
         startSec = Math.max(0, Math.min(buf.duration - 0.05, customStart));
+        if (customEnd !== null) {
+          endSec = Math.max(startSec + 0.15, Math.min(buf.duration, customEnd));
+        }
       }
       const durSec = Math.max(0.05, endSec - startSec);
 
@@ -197,8 +214,8 @@
         }
       };
     } catch (e) {
-      $("dbAudioStatus").textContent = "Audio error: " + e.message;
-      showToast("Audio playback error: " + e.message);
+      $("dbAudioStatus").textContent = "Audio error " + e.message;
+      showToast("Audio playback error " + e.message);
     }
   }
 
@@ -253,7 +270,6 @@
     return { events, rawStr, segs };
   }
 
-  // Attach IPA combining diacritics and spacing modifiers (ː, ʰ, ʲ, ʷ, ˤ, ˞) to the preceding base symbol
   const IPA_ATTACH_RE = /^[\u0300-\u036fːˑʰʱʲʳʴʵʶʷʸˤ˞]+$/;
   function groupIpaSegments(tokens) {
     const out = [];
@@ -272,7 +288,7 @@
     const n = refSegs.length;
     const m = hypSegs.length;
     const dp = Array.from({ length: n + 1 }, () => new Float32Array(m + 1));
-    const bt = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1)); // 0=diag, 1=del(up), 2=ins(left)
+    const bt = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
     for (let i = 1; i <= n; i++) { dp[i][0] = i; bt[i][0] = 1; }
     for (let j = 1; j <= m; j++) { dp[0][j] = j; bt[0][j] = 2; }
 
@@ -282,7 +298,7 @@
         const hBase = hypSegs[j - 1][0];
         let subCost = 1.05;
         if (refSegs[i - 1] === hypSegs[j - 1]) subCost = 0.0;
-        else if (rBase === hBase) subCost = 0.35; // same base phone, different diacritic/length
+        else if (rBase === hBase) subCost = 0.35;
         const cDiag = dp[i - 1][j - 1] + subCost;
         const cDel = dp[i - 1][j] + 1.0;
         const cIns = dp[i][j - 1] + 1.0;
@@ -317,9 +333,8 @@
       }
     }
     ops.reverse();
-    const per = n > 0 ? (100 * (nSub + nDel + nIns)) / n : 0;
     const deletedRefIndices = new Set(ops.filter((o) => o.op === "del").map((o) => o.rIdx));
-    return { ops, nOk, nSub, nDel, nIns, per, deletedRefIndices };
+    return { ops, nOk, nSub, nDel, nIns, totalEdits: nSub + nDel + nIns, deletedRefIndices };
   }
 
   // ---------- Fast Radix-2 FFT + Dual-Panel Spectrogram & Probability Plot ----------
@@ -363,8 +378,8 @@
   const AXIS_Y = 146;
   const PROB_TOP = 166;
   const SYM_LANE_H = 22;
-  const PLOT_Y = PROB_TOP + SYM_LANE_H; // 188
-  const PLOT_H = 158; // bottom = 346
+  const PLOT_Y = PROB_TOP + SYM_LANE_H;
+  const PLOT_H = 158;
 
   function buildStaticSpecCanvas(buf, ex, W, H) {
     const off = document.createElement("canvas");
@@ -379,7 +394,6 @@
     const ch = buf.getChannelData(0);
     const segLen = ch.length;
 
-    // 1. Wideband 0-8 kHz Spectrogram
     const nfft = 256;
     const half = nfft / 2;
     const maxFreq = Math.min(8000, sr / 2);
@@ -432,7 +446,6 @@
     }
     g.putImageData(imgData, PAD_L, SPEC_Y);
 
-    // 2. Oscillogram
     g.fillStyle = "#f8fafc";
     g.fillRect(PAD_L, 0, plotW, WAVE_H);
     let peak = 1e-4;
@@ -457,7 +470,6 @@
     }
     g.stroke();
 
-    // Focus span highlight on spectrogram
     const fx0 = PAD_L + (ex.focus_start / ex.dur) * plotW;
     const fx1 = PAD_L + (ex.focus_end / ex.dur) * plotW;
     if (ex.focus_end - ex.focus_start < ex.dur - 0.15) {
@@ -468,7 +480,6 @@
       g.strokeRect(fx0, 0.5, fx1 - fx0, SPEC_Y + SPEC_H - 1);
     }
 
-    // Frequency axis labels
     g.font = "10px ui-monospace, Menlo, monospace";
     g.fillStyle = "#475569";
     g.textAlign = "right";
@@ -481,7 +492,6 @@
     }
     g.fillText("Wav", PAD_L - 4, 22);
 
-    // Time divider strip
     g.fillStyle = "#f1f5f9";
     g.fillRect(0, AXIS_Y, W, 18);
     g.strokeStyle = "#cbd5e1";
@@ -519,11 +529,9 @@
       ctx.fillRect(0, 0, W, H);
     }
 
-    // Clear Panel B (probability trace + symbol lane)
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, PROB_TOP, W, H - PROB_TOP);
 
-    // Light gridlines for probability 0..1
     ctx.font = "10px ui-monospace, Menlo, monospace";
     ctx.textAlign = "right";
     for (const val of [0, 0.25, 0.5, 0.75, 1.0]) {
@@ -542,21 +550,16 @@
     const xOfFrame = (t) => PAD_L + ((t + 0.5) / n) * plotW;
     const yOfProb = (p) => PLOT_Y + PLOT_H * (1 - Math.max(0, Math.min(1, p)));
 
-    // 1. Shaded amber band between P(non-blank) and P(top1): visually represents split probability mass!
     ctx.fillStyle = "rgba(245, 158, 11, 0.28)";
     ctx.beginPath();
     for (let t = 0; t < n; t++) {
-      const x = xOfFrame(t);
-      const y = yOfProb(pNb[t]);
+      const x = xOfFrame(t), y = yOfProb(pNb[t]);
       if (t === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
-    for (let t = n - 1; t >= 0; t--) {
-      ctx.lineTo(xOfFrame(t), yOfProb(p1[t]));
-    }
+    for (let t = n - 1; t >= 0; t--) ctx.lineTo(xOfFrame(t), yOfProb(p1[t]));
     ctx.closePath();
     ctx.fill();
 
-    // 2. Soft blue fill under P(top1)
     ctx.fillStyle = "rgba(37, 99, 235, 0.11)";
     ctx.beginPath();
     ctx.moveTo(xOfFrame(0), yOfProb(0));
@@ -565,7 +568,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 3. P(top1) stroke
     ctx.strokeStyle = "#2563eb";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -575,7 +577,6 @@
     }
     ctx.stroke();
 
-    // 4. P(non-blank) stroke
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 1.9;
     ctx.beginPath();
@@ -585,20 +586,17 @@
     }
     ctx.stroke();
 
-    // 5. Amber markers on split-mass blank-dominated frames (P(non-blank) > 0.50 yet P(top1) <= P(blank))
     for (const t of ex.split_frames) {
-      const x = xOfFrame(t);
-      const y = yOfProb(pNb[t]);
+      const x = xOfFrame(t), y = yOfProb(pNb[t]);
       ctx.fillStyle = "#d97706";
       ctx.beginPath();
-      ctx.arc(x, y, 3.3, 0, Math.PI * 2);
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1;
       ctx.stroke();
     }
 
-    // 6. Adaptive threshold line (green dashed)
     const yAdap = yOfProb(ex.tau_u);
     ctx.save();
     ctx.strokeStyle = "#16a34a";
@@ -611,7 +609,6 @@
     ctx.textAlign = "right";
     ctx.fillText(`τ_u=${ex.tau_u.toFixed(2)}`, PAD_L + plotW - 3, yAdap - 3);
 
-    // 7. Live threshold line (orange solid, only when in marginal mode)
     if (state.liveMode === "marginal") {
       const yLive = yOfProb(state.liveTau);
       ctx.strokeStyle = "#ea580c";
@@ -625,10 +622,9 @@
       ctx.fillStyle = "#b91c1c";
       ctx.font = "bold 10.5px ui-monospace, Menlo, monospace";
       ctx.textAlign = "left";
-      ctx.fillText("Greedy argmax: emits only when blue P(top1) > 1 - black P(non-blank)", PAD_L + 4, PLOT_Y + 12);
+      ctx.fillText("Greedy argmax emits only when blue P(top1) > 1 - black P(non-blank)", PAD_L + 4, PLOT_Y + 12);
     }
 
-    // 8. Emitted IPA symbols along the symbol lane at top of Panel B
     const liveDec = decodeFrames(frames, state.liveMode, state.liveTau);
     ctx.textAlign = "center";
     ctx.font = 'bold 12px "Charis SIL", "Gentium Plus", "Noto Sans", sans-serif';
@@ -637,7 +633,6 @@
     for (const ev of liveDec.events) {
       const x = xOfFrame(ev.fPeak);
       const isNew = !ev.wasGreedy;
-      // Subtle vertical stem from peak to symbol lane
       ctx.strokeStyle = isNew ? "rgba(22, 163, 74, 0.45)" : "rgba(148, 163, 184, 0.35)";
       ctx.lineWidth = isNew ? 1.4 : 1;
       ctx.beginPath();
@@ -653,18 +648,16 @@
       lastLabelX = x;
     }
 
-    // 9. Hover crosshair
     if (state.hoverFrame !== null && state.hoverFrame >= 0 && state.hoverFrame < n) {
       const hx = xOfFrame(state.hoverFrame);
-      ctx.strokeStyle = "rgba(71, 85, 105, 0.7)";
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = "rgba(71, 85, 105, 0.78)";
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(hx, 0);
       ctx.lineTo(hx, PLOT_Y + PLOT_H);
       ctx.stroke();
     }
 
-    // 10. Active playhead
     if (playheadSec !== null && playheadSec >= 0 && playheadSec <= ex.dur) {
       const px = PAD_L + (playheadSec / ex.dur) * plotW;
       ctx.strokeStyle = "#2563eb";
@@ -675,13 +668,122 @@
       ctx.stroke();
     }
 
-    // Border frame for Panel B
     ctx.strokeStyle = "#cbd5e1";
     ctx.lineWidth = 1;
     ctx.strokeRect(PAD_L, PLOT_Y, plotW, PLOT_H);
   }
 
-  // ---------- UI Renderers ----------
+  // ---------- Per-Recording Threshold Tradeoff Curve (tau = 0.10 to 0.85) ----------
+
+  function computeSweep(ex) {
+    if (state.sweepCacheId === ex.id) return state.sweepPoints;
+    const pts = [];
+    for (let k = 0; k <= 30; k++) {
+      const tau = 0.10 + k * 0.025;
+      const dec = decodeFrames(ex.frames, "marginal", tau);
+      const al = alignSeqs(ex.ref_segs, dec.segs);
+      pts.push({ tau, del: al.nDel, ins: al.nIns, tot: al.totalEdits });
+    }
+    state.sweepCacheId = ex.id;
+    state.sweepPoints = pts;
+    return pts;
+  }
+
+  function drawSweepCurve(ex) {
+    const canvas = $("sweepCanvas");
+    const ctx = canvas.getContext("2d");
+    const W = canvas.width;
+    const H = canvas.height;
+    const padL = 38, padR = 14, padT = 12, padB = 20;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const pts = computeSweep(ex);
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+
+    let maxY = 4;
+    for (const p of pts) maxY = Math.max(maxY, p.tot, p.del, p.ins);
+    maxY = Math.ceil(maxY * 1.12);
+
+    const xOfTau = (tau) => padL + ((tau - 0.10) / 0.75) * plotW;
+    const yOfVal = (v) => padT + plotH * (1 - v / maxY);
+
+    // Gridlines
+    ctx.font = "10px ui-monospace, Menlo, monospace";
+    ctx.fillStyle = "#64748b";
+    ctx.textAlign = "right";
+    for (const frac of [0, 0.5, 1]) {
+      const val = Math.round(maxY * frac);
+      const y = yOfVal(val);
+      ctx.strokeStyle = "#f1f5f9";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + plotW, y); ctx.stroke();
+      ctx.fillText(String(val), padL - 5, y + 3);
+    }
+
+    ctx.textAlign = "center";
+    for (const tauTick of [0.10, 0.25, 0.40, 0.50, 0.65, 0.80]) {
+      const x = xOfTau(tauTick);
+      ctx.strokeStyle = tauTick === 0.50 ? "#e2e8f0" : "#f8fafc";
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+      ctx.fillText(tauTick.toFixed(2), x, H - 5);
+    }
+
+    function strokeLine(key, color, width) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const x = xOfTau(p.tau), y = yOfVal(p[key]);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    strokeLine("tot", "#0f172a", 1.8);
+    strokeLine("del", "#dc2626", 1.7);
+    strokeLine("ins", "#2563eb", 1.7);
+
+    // Green dashed vertical line at Adaptive tau_u
+    const xAdap = xOfTau(Math.max(0.10, Math.min(0.85, ex.tau_u)));
+    ctx.save();
+    ctx.strokeStyle = "#16a34a";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath(); ctx.moveTo(xAdap, padT); ctx.lineTo(xAdap, padT + plotH); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "#15803d";
+    ctx.font = "bold 9.5px ui-monospace, Menlo, monospace";
+    ctx.textAlign = xAdap > W - 80 ? "right" : "left";
+    ctx.fillText(`τ_u=${ex.tau_u.toFixed(2)}`, xAdap + (xAdap > W - 80 ? -4 : 4), padT + 9);
+
+    // Orange vertical line at current live slider tau
+    if (state.liveMode === "marginal") {
+      const xLive = xOfTau(Math.max(0.10, Math.min(0.85, state.liveTau)));
+      ctx.strokeStyle = "#ea580c";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(xLive, padT); ctx.lineTo(xLive, padT + plotH); ctx.stroke();
+    }
+
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(padL, padT, plotW, plotH);
+  }
+
+  // ---------- Hero Views (By Benchmark & By Sound Class) ----------
+
+  function renderHeroView() {
+    const isBench = state.heroView === "bench";
+    $("viewBenchBtn").classList.toggle("active", isBench);
+    $("viewClassBtn").classList.toggle("active", !isBench);
+    $("benchView").classList.toggle("hidden", !isBench);
+    $("benchModeWrap").classList.toggle("hidden", !isBench);
+    $("classView").classList.toggle("hidden", isBench);
+    if (isBench) renderBenchmarks();
+    else renderPhoneClasses();
+  }
 
   function renderBenchmarks() {
     const grid = $("benchGrid");
@@ -715,7 +817,101 @@
     }
   }
 
+  function renderPhoneClasses() {
+    const stats = state.data.phone_stats;
+    if (!stats) return;
+    const list = $("classList");
+    list.innerHTML = "";
+    const maxPct = 80.0;
+
+    for (const row of stats.by_class) {
+      const btn = document.createElement("button");
+      btn.className = "db-class-row" + (state.filterTag === row.tag ? " active-tag" : "");
+      const wG = Math.min(100, (row.greedy_del_pct / maxPct) * 100);
+      const wR = Math.min(100, (row.reg_del_pct / maxPct) * 100);
+      const delta = (row.reg_del_pct - row.greedy_del_pct).toFixed(1);
+      btn.innerHTML = `
+        <div class="db-class-top">
+          <span>${escHtml(row.label)}</span>
+          <span class="db-class-nums">${row.greedy_del_pct.toFixed(1)}% → ${row.reg_del_pct.toFixed(1)}% (${delta}%)</span>
+        </div>
+        <div class="db-dual-track">
+          <div class="db-dual-greedy" style="width:${wG}%"></div>
+          <div class="db-dual-reg" style="width:${wR}%"></div>
+        </div>
+      `;
+      btn.onclick = () => {
+        if (state.filterTag === row.tag) {
+          state.filterTag = null;
+          state.filterTagLabel = "";
+        } else {
+          state.filterTag = row.tag;
+          state.filterTagLabel = row.label;
+          state.filterCat = "all";
+        }
+        applyFiltersAndRefresh();
+      };
+      list.appendChild(btn);
+    }
+
+    const posList = $("posList");
+    posList.innerHTML = "";
+    for (const p of stats.by_position) {
+      const div = document.createElement("div");
+      const wG = Math.min(100, (p.greedy_del_pct / 20.0) * 100);
+      const wR = Math.min(100, (p.reg_del_pct / 20.0) * 100);
+      div.innerHTML = `
+        <div class="db-class-top" style="font-size:11.5px; margin-bottom:2px;">
+          <span>${escHtml(POS_LABELS[p.id] || p.id)}</span>
+          <span class="db-class-nums">${p.greedy_del_pct.toFixed(1)}% → ${p.reg_del_pct.toFixed(1)}%</span>
+        </div>
+        <div class="db-dual-track">
+          <div class="db-dual-greedy" style="width:${wG}%"></div>
+          <div class="db-dual-reg" style="width:${wR}%"></div>
+        </div>
+      `;
+      posList.appendChild(div);
+    }
+  }
+
+  // ---------- Sidebar & Main Inspector ----------
+
+  function updateVisibleIndices() {
+    const q = (state.searchQuery || "").trim().toLowerCase();
+    state.visibleIndices = [];
+    state.data.examples.forEach((ex, i) => {
+      if (state.filterCat !== "all" && ex.category !== state.filterCat) return;
+      if (state.filterTag && !(ex.tags || []).includes(state.filterTag)) return;
+      if (q) {
+        const hay = `${ex.id} ${ex.lang} ${ex.corpus} ${ex.headline} ${(ex.tags || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return;
+      }
+      state.visibleIndices.push(i);
+    });
+  }
+
+  function applyFiltersAndRefresh() {
+    updateVisibleIndices();
+    if (state.heroView === "class") renderPhoneClasses();
+    if (!state.visibleIndices.includes(state.currentIdx) && state.visibleIndices.length > 0) {
+      selectExample(state.visibleIndices[0]);
+    } else {
+      renderSidebar();
+      const visPos = state.visibleIndices.indexOf(state.currentIdx);
+      $("exPrevBtn").disabled = visPos <= 0;
+      $("exNextBtn").disabled = visPos < 0 || visPos >= state.visibleIndices.length - 1;
+    }
+  }
+
   function renderSidebar() {
+    const banner = $("tagBanner");
+    if (state.filterTag) {
+      banner.classList.remove("hidden");
+      $("tagBannerText").textContent = `Filtered by ${state.filterTagLabel}`;
+    } else {
+      banner.classList.add("hidden");
+    }
+
     const fRow = $("filterRow");
     fRow.innerHTML = "";
     for (const cat of state.data.categories) {
@@ -727,19 +923,18 @@
       b.textContent = `${cat.label} (${cnt})`;
       b.onclick = () => {
         state.filterCat = cat.id;
-        updateVisibleIndices();
-        if (!state.visibleIndices.includes(state.currentIdx) && state.visibleIndices.length > 0) {
-          selectExample(state.visibleIndices[0]);
-        } else {
-          renderSidebar();
-        }
+        applyFiltersAndRefresh();
       };
       fRow.appendChild(b);
     }
 
     const list = $("exampleList");
     list.innerHTML = "";
-    $("exCountBadge").textContent = `${state.visibleIndices.length} clips`;
+    $("exCountBadge").textContent = `${state.visibleIndices.length} / ${state.data.examples.length}`;
+    if (state.visibleIndices.length === 0) {
+      list.innerHTML = '<div style="padding:12px 6px; font-size:12.5px; color:var(--muted);">No examples match the current filter.</div>';
+      return;
+    }
     for (const idx of state.visibleIndices) {
       const ex = state.data.examples[idx];
       const mg = ex.metrics_greedy;
@@ -761,15 +956,6 @@
       btn.onclick = () => selectExample(idx);
       list.appendChild(btn);
     }
-  }
-
-  function updateVisibleIndices() {
-    state.visibleIndices = [];
-    state.data.examples.forEach((ex, i) => {
-      if (state.filterCat === "all" || ex.category === state.filterCat) {
-        state.visibleIndices.push(i);
-      }
-    });
   }
 
   function renderAlignmentTokens(align, greedyDelSet, markRecovered) {
@@ -801,7 +987,6 @@
     const regAlign = alignSeqs(ex.ref_segs, ex.reg_segs);
     const liveAlign = alignSeqs(ex.ref_segs, liveDec.segs);
 
-    // Preset highlight states
     const isGreedy = state.liveMode === "greedy";
     const isMarg50 = state.liveMode === "marginal" && Math.abs(state.liveTau - 0.50) < 0.005;
     const isAdap = state.liveMode === "marginal" && Math.abs(state.liveTau - ex.tau_u) < 0.006;
@@ -815,7 +1000,6 @@
       ? "Greedy argmax"
       : `Marginal τ = ${isAdap ? ex.tau_u.toFixed(3) : state.liveTau.toFixed(2)}`;
 
-    // Metric cards
     const liveLenRatio = ex.ref_segs.length > 0 ? (liveDec.segs.length / ex.ref_segs.length).toFixed(2) : "1.00";
     $("metricGrid").innerHTML = `
       <div class="db-metric-card">
@@ -836,12 +1020,11 @@
       </div>
     `;
 
-    // Aligned transcript comparison rows
     const refHtml = ex.ref_segs.map((s) => `<span class="tok ref">${escHtml(s)}</span>`).join("");
     const grdHtml = renderAlignmentTokens(grdAlign, null, false);
     const regHtml = renderAlignmentTokens(regAlign, grdAlign.deletedRefIndices, true);
     const liveHtml = renderAlignmentTokens(liveAlign, grdAlign.deletedRefIndices, true);
-    const liveLabel = isGreedy ? "Live (Greedy)" : `Live (τ = ${state.liveTau.toFixed(2)})`;
+    const liveLabel = isGreedy ? "Live (Greedy)" : `Live (τ = ${isAdap ? ex.tau_u.toFixed(2) : state.liveTau.toFixed(2)})`;
 
     $("alignRows").innerHTML = `
       <div class="db-align-row">
@@ -862,7 +1045,7 @@
       </div>
     `;
 
-    // Redraw probability plot + emitted symbols
+    drawSweepCurve(ex);
     const cached = state.bufferCache.get(ex.audio);
     drawCanvas(cached ? cached.buf : null, ex, null);
   }
@@ -890,7 +1073,7 @@
     bar.innerHTML = `
       <span><strong>t = ${t.toFixed(2)} s</strong> (frame ${frameIdx + 1}/${f.n_frames})</span>
       <span>P(blank) = <strong>${pb.toFixed(2)}</strong> · P(non-blank) = <strong>${pNb.toFixed(2)}</strong></span>
-      <span>Top 1: <strong>[${escHtml(s1)}]</strong> (${p1.toFixed(2)}) · Top 2: <strong>[${escHtml(s2)}]</strong> (${p2.toFixed(2)})</span>
+      <span>Top 1 <strong>[${escHtml(s1)}]</strong> (${p1.toFixed(2)}) · Top 2 <strong>[${escHtml(s2)}]</strong> (${p2.toFixed(2)})</span>
       <span>Greedy → <strong>${escHtml(grdOut)}</strong> · Adaptive → <strong>${escHtml(adapOut)}</strong></span>
       ${splitBadge}
     `;
@@ -900,13 +1083,21 @@
     stopPlayback();
     state.currentIdx = idx;
     state.hoverFrame = null;
+    state.splitCursor = 0;
     const ex = state.data.examples[idx];
 
-    // Default live slider to exact Adaptive tau_u when opening an example
     state.liveMode = "marginal";
     state.liveTau = ex.tau_u;
     $("tauSlider").value = ex.tau_u.toFixed(2);
     $("presetAdaptive").textContent = `Adaptive reg:32:1.0:0.675 (τ_u = ${ex.tau_u.toFixed(3)})`;
+
+    const jBtn = $("jumpSplitBtn");
+    if (ex.split_frames && ex.split_frames.length > 0) {
+      jBtn.classList.remove("hidden");
+      jBtn.textContent = `⚡ Inspect Split-Mass (1/${ex.split_frames.length})`;
+    } else {
+      jBtn.classList.add("hidden");
+    }
 
     if (window.location.hash !== `#${ex.id}`) {
       history.replaceState(null, "", `#${ex.id}`);
@@ -946,7 +1137,7 @@
     updateHoverReadout(null);
     renderLiveOutputs();
 
-    $("dbAudioStatus").textContent = "Loading lossless WAV…";
+    $("dbAudioStatus").textContent = "Loading lossless WAV...";
     try {
       const entry = await loadAudioEntry(ex.audio);
       if (state.data.examples[state.currentIdx].id === ex.id) {
@@ -954,18 +1145,48 @@
         $("dbAudioStatus").textContent = `Loaded ${ex.audio} (16 kHz lossless mono WAV)`;
       }
     } catch (e) {
-      $("dbAudioStatus").textContent = "Failed to load audio: " + e.message;
+      $("dbAudioStatus").textContent = "Failed to load audio " + e.message;
     }
   }
 
   // ---------- Event Wiring ----------
 
   function bindEvents() {
+    $("viewBenchBtn").onclick = () => { state.heroView = "bench"; renderHeroView(); };
+    $("viewClassBtn").onclick = () => { state.heroView = "class"; renderHeroView(); };
     $("benchGreedyBtn").onclick = () => { state.benchMode = "greedy"; renderBenchmarks(); };
     $("benchRegBtn").onclick = () => { state.benchMode = "reg:32:1.0:0.675"; renderBenchmarks(); };
 
+    $("filterEdgeBtn").onclick = () => {
+      state.filterTag = "edge";
+      state.filterTagLabel = "Utterance-edge deletions";
+      state.filterCat = "all";
+      applyFiltersAndRefresh();
+    };
+    $("clearTagBtn").onclick = () => {
+      state.filterTag = null;
+      state.filterTagLabel = "";
+      applyFiltersAndRefresh();
+    };
+    $("searchInput").oninput = (ev) => {
+      state.searchQuery = ev.target.value;
+      applyFiltersAndRefresh();
+    };
+
     $("playFullBtn").onclick = () => playClip("full");
     $("playFocusBtn").onclick = () => playClip("focus");
+    $("jumpSplitBtn").onclick = () => {
+      const ex = state.data.examples[state.currentIdx];
+      if (!ex.split_frames || ex.split_frames.length === 0) return;
+      const fIdx = ex.split_frames[state.splitCursor % ex.split_frames.length];
+      state.splitCursor = (state.splitCursor + 1) % ex.split_frames.length;
+      const nextNum = (state.splitCursor % ex.split_frames.length) + 1;
+      $("jumpSplitBtn").textContent = `⚡ Inspect Split-Mass (${nextNum}/${ex.split_frames.length})`;
+      state.hoverFrame = fIdx;
+      updateHoverReadout(fIdx);
+      const tCenter = (fIdx + 0.5) * ex.frames.hop_sec;
+      playClip("full", Math.max(0, tCenter - 0.35), Math.min(ex.dur, tCenter + 0.35));
+    };
     $("stopBtn").onclick = () => {
       stopPlayback();
       const ex = state.data.examples[state.currentIdx];
@@ -1007,6 +1228,21 @@
       renderLiveOutputs();
     };
 
+    // Click anywhere on the Threshold Tradeoff Curve to jump tau directly
+    const sweepCanvas = $("sweepCanvas");
+    sweepCanvas.addEventListener("click", (ev) => {
+      if (!state.data) return;
+      const rect = sweepCanvas.getBoundingClientRect();
+      const xCanvas = ((ev.clientX - rect.left) / rect.width) * sweepCanvas.width;
+      const padL = 38, padR = 14;
+      const frac = Math.max(0, Math.min(1, (xCanvas - padL) / (sweepCanvas.width - padL - padR)));
+      const tau = Math.round((0.10 + frac * 0.75) * 100) / 100;
+      state.liveMode = "marginal";
+      state.liveTau = tau;
+      $("tauSlider").value = tau.toFixed(2);
+      renderLiveOutputs();
+    });
+
     $("exPrevBtn").onclick = () => {
       const pos = state.visibleIndices.indexOf(state.currentIdx);
       if (pos > 0) selectExample(state.visibleIndices[pos - 1]);
@@ -1025,7 +1261,6 @@
       }
     };
 
-    // Canvas hover & click-to-scrub
     const canvas = $("dbCanvas");
     function frameFromEvent(ev) {
       const rect = canvas.getBoundingClientRect();
@@ -1062,7 +1297,6 @@
       playClip("full", frac * ex.dur);
     });
 
-    // Keyboard shortcuts
     document.addEventListener("keydown", (ev) => {
       if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "TEXTAREA")) return;
       if (ev.code === "Space") { ev.preventDefault(); playClip("full"); }
@@ -1078,10 +1312,9 @@
     const resp = await fetch("deletion_bias_data.json");
     if (!resp.ok) throw new Error(`HTTP ${resp.status} loading deletion_bias_data.json`);
     state.data = await resp.json();
-    renderBenchmarks();
+    renderHeroView();
     updateVisibleIndices();
 
-    // Respect URL hash (#db01..#db14) for direct example sharing
     const hashId = (window.location.hash || "").replace(/^#/, "").trim();
     const startIdx = hashId
       ? Math.max(0, state.data.examples.findIndex((e) => e.id === hashId))
