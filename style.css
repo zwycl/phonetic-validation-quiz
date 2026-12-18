@@ -149,6 +149,17 @@ body {
   border-bottom: 1px solid var(--border);
 }
 .sidebar-header h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.sidebar-part-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  margin: 10px 4px 5px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.sidebar-part-label:first-child { margin-top: 2px; padding-top: 0; border-top: none; }
 
 .round-item {
   display: flex;

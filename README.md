@@ -1,6 +1,6 @@
 # Phonetic Label Validation Quiz (GitHub Pages Bundle)
 
-This folder (`site/`) is a self-contained static web app for GitHub Pages containing 300 open-license speech tokens across 20 phonetic contrasts (15 per contrast). Model predictions, linear classifier scores, and Praat verdicts are intentionally excluded from this folder and stored offline in `../private/answer_key.json`.
+This folder (`site/`) is a self-contained static web app for GitHub Pages containing 600 open-license speech tokens across 40 phonetic contrasts (15 per contrast). Model predictions, linear classifier scores, and Praat verdicts are intentionally excluded from this folder and stored offline in `../private/answer_key.json`.
 
 ## 1. Deploy on GitHub Pages
 

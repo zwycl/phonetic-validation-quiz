@@ -502,6 +502,12 @@
     let completedRounds = 0;
 
     for (const rd of state.data.rounds) {
+      if (state.data.rounds.length > 20 && (rd.round_idx === 1 || rd.round_idx === 21)) {
+        const hdr = document.createElement("div");
+        hdr.className = "sidebar-part-label";
+        hdr.textContent = rd.round_idx === 1 ? "Part 1 (Rounds 01–20)" : "Part 2 (Rounds 21–40)";
+        list.appendChild(hdr);
+      }
       let done = 0;
       for (const id of rd.item_ids) {
         if (state.answers[id] && state.answers[id].choice) done++;
@@ -831,7 +837,7 @@
       } else if (e.key === "ArrowRight" || e.key === "Enter") {
         e.preventDefault();
         goToItem(state.currentIdx + 1);
-      } else if (e.key >= "1" && e.key <= "4") {
+      } else if (e.key >= "1" && e.key <= "5") {
         const btns = Array.from(document.querySelectorAll(".choice-btn")).filter((b) => b.dataset.choice !== "OTHER_UNCLEAR");
         const idx = Number(e.key) - 1;
         if (btns[idx]) {
