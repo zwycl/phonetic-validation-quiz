@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stellasaurus-L Deletion Bias Explorer</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>Stellasaurus-L Deletion Bias Explorer</h1>
+      <span class="badge" id="modelBadge">Stellasaurus-L (v5.4)</span>
+      <nav class="site-tabs" aria-label="Site sections">
+        <a class="site-tab" href="index.html">Validation Quiz</a>
+        <a class="site-tab active" href="deletion-bias.html">Deletion Bias Explorer</a>
+      </nav>
+    </div>
+    <div class="toolbar">
+      <button id="copyLinkBtn" class="btn" title="Copy a direct link to the active example">Copy Example Link</button>
+    </div>
+  </header>
+
+  <div class="db-wrap">
+    <section class="db-hero">
+      <div class="db-hero-top">
+        <div>
+          <h2>Why does Stellasaurus-L drop sounds on unseen languages while adding sounds on English?</h2>
+          <p>
+            On unseen multilingual recordings, greedy CTC decoding drops far more sounds than it adds.
+            On English benchmarks, the opposite pattern appears.
+            Select any open-license recording below to inspect the wideband spectrogram, the 50 Hz CTC blank and phone probabilities, and a live decoding threshold slider.
+          </p>
+        </div>
+        <div class="db-mode-toggle" role="group" aria-label="Benchmark decoder toggle">
+          <button id="benchGreedyBtn" class="btn active">Greedy CTC</button>
+          <button id="benchRegBtn" class="btn">Adaptive (reg:32:1.0:0.675)</button>
+        </div>
+      </div>
+      <div id="benchGrid" class="db-bench-grid"></div>
+    </section>
+
+    <main class="db-layout">
+      <aside class="sidebar" style="top: 72px;">
+        <div class="sidebar-header">
+          <h2>Interactive Examples</h2>
+          <span id="exCountBadge" class="rcount">0</span>
+        </div>
+        <div id="filterRow" class="db-filter-row"></div>
+        <div id="exampleList"></div>
+      </aside>
+
+      <section class="main-card" id="explorerCard">
+        <div class="card-meta">
+          <div class="meta-pills">
+            <span id="exLangPill" class="pill lang">Loading</span>
+            <span id="exCorpusPill" class="pill">Corpus</span>
+            <span id="exCatPill" class="cat-tag">Category</span>
+            <span id="exDurPill" class="pill">0.00 s</span>
+            <span id="exTauPill" class="pill">u = 0.000</span>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button id="exPrevBtn" class="btn">← Prev</button>
+            <button id="exNextBtn" class="btn primary">Next →</button>
+          </div>
+        </div>
+
+        <div class="rule-box">
+          <div class="rule-title" id="exHeadline">Loading example</div>
+          <p class="rule-desc" id="exSummary">Loading acoustic trace and aligned transcripts.</p>
+        </div>
+
+        <div id="orthoWrap" class="ipa-box hidden">
+          <div class="ipa-label">Utterance text or word gloss</div>
+          <div id="exOrtho" class="ortho-text" style="margin-bottom:0; padding-bottom:0; border-bottom:none;"></div>
+        </div>
+
+        <div class="db-metric-grid" id="metricGrid"></div>
+
+        <div class="viz-wrap">
+          <div class="viz-header">
+            <div class="audio-controls">
+              <button id="playFullBtn" class="btn primary">▶ Play Full Clip</button>
+              <button id="playFocusBtn" class="btn">▶ Play Highlighted Span</button>
+              <button id="stopBtn" class="btn">■ Stop</button>
+              <button id="slowBtn" class="btn" title="Toggle pitch-preserving 0.5x playback speed">0.5× Slow (Pitch Kept)</button>
+            </div>
+            <span class="viz-hint">Wideband 0 to 8 kHz spectrogram above 50 Hz CTC probabilities. Click anywhere to scrub.</span>
+          </div>
+          <canvas id="dbCanvas" width="860" height="360"></canvas>
+          <div id="hoverBar" class="db-hover-bar">
+            <span>Move the cursor across the spectrogram or probability plot to inspect any 20 ms frame.</span>
+          </div>
+          <div class="db-legend">
+            <span class="db-legend-item"><span class="db-swatch" style="background:#0f172a;"></span>P(non-blank) = 1 - P(blank)</span>
+            <span class="db-legend-item"><span class="db-swatch" style="background:#2563eb;"></span>P(top-1 phone)</span>
+            <span class="db-legend-item"><span class="db-swatch" style="background:#f59e0b; height:8px;"></span>Split mass P(other phones)</span>
+            <span class="db-legend-item"><span class="db-swatch" style="background:#16a34a;"></span>Adaptive threshold τ_u</span>
+            <span class="db-legend-item"><span class="db-swatch" style="background:#ea580c;"></span>Live slider threshold τ</span>
+          </div>
+        </div>
+
+        <div class="db-controls-box">
+          <div class="db-slider-row">
+            <label for="tauSlider" style="font-size:13px; font-weight:700;">Live CTC Decoder</label>
+            <input id="tauSlider" type="range" min="0.10" max="0.85" step="0.01" value="0.50" />
+            <span id="tauReadout" class="db-tau-readout">Marginal τ = 0.50</span>
+          </div>
+          <div class="db-presets">
+            <button id="presetGreedy" class="btn">Greedy argmax (P(top1) &gt; P(blank))</button>
+            <button id="presetMarg50" class="btn">Marginal 0.50 (split-mass only)</button>
+            <button id="presetAdaptive" class="btn">Adaptive reg:32:1.0:0.675</button>
+            <button id="presetLow" class="btn">Low threshold 0.20</button>
+          </div>
+        </div>
+
+        <div class="db-align-box">
+          <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+            <div class="ipa-label" style="margin-bottom:0;">Aligned phonetic transcripts</div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:11.5px; align-items:center;">
+              <span class="tok del" style="font-size:11px; padding:1px 6px;">∅ deletion</span>
+              <span class="tok rec" style="font-size:11px; padding:1px 6px;">recovered over greedy</span>
+              <span class="tok sub" style="font-size:11px; padding:1px 6px;">substitution</span>
+              <span class="tok ins" style="font-size:11px; padding:1px 6px;">insertion</span>
+            </div>
+          </div>
+          <div id="alignRows"></div>
+        </div>
+
+        <div class="db-license-box" id="licenseBox"></div>
+
+        <div class="status-bar">
+          <span id="dbFormulaNote">Adaptive rule: u = sum(P(non-blank) - P(top1)) / (sum(P(non-blank)) + 32), τ_u = clip(0.675 - u, 0.20, 0.70).</span>
+          <span id="dbAudioStatus">Ready</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="deletion_bias.js"></script>
+</body>
+</html>
