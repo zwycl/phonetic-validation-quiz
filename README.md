@@ -1,43 +1,19 @@
-# Phonetic Label Validation Quiz (GitHub Pages Bundle)
+# Phonetic Listening Quiz (Static Web Bundle)
 
-This folder (`site/`) is a self-contained static web app for GitHub Pages containing 600 open-license speech tokens across 40 phonetic contrasts (15 per contrast). Model predictions, linear classifier scores, and Praat verdicts are intentionally excluded from this folder and stored offline in `../private/answer_key.json`.
+This static web app presents 340 open-license speech tokens interleaved across 34 sets of 10 items.
 
-## 1. Deploy on GitHub Pages
+* **Ruleless blind interface.** Items are shuffled across languages and contrasts with neutral `Set 01`–`Set 34` headings, neutral `q001`–`q340` item IDs, `[?]`-masked target slots, per-item randomized button order, and optional collapsed utterance text.
+* **Offline answer key.** Source rules, corpus provenance, model identities, and system predictions are excluded from `items.json` and stored offline in the private key.
 
-1. Push the contents of `site/` to a GitHub repository (for example, as the root of a dedicated repository or inside `docs/` on `main`).
-2. In GitHub repository **Settings -> Pages**, choose **Deploy from a branch** (`main`, `/` or `/docs`).
-3. Share the resulting `https://<user>.github.io/<repo>/` link with the phonetician.
-
-To test locally before pushing:
+## Local preview
 
 ```bash
-cd site && python3 -m http.server 8000
+python3 -m http.server 8000
 # Open http://localhost:8000
 ```
 
-## 2. How progress is saved and returned
+## Saving and exporting progress
 
-* **Automatic browser saving.** Every click saves immediately to `localStorage` under the annotator's name, so refreshing, closing the tab, or rebooting restores their exact progress.
-* **Local backup file.** The **Save Backup** and **Load Backup** buttons save or restore a `.json` file on the annotator's computer so they can switch devices anytime.
-* **Download Results (zero setup).** Clicking **Download Results** saves both `.json` and `.csv` files that the annotator can send back by email or shared drive.
-* **Optional 1-click online upload to Google Sheets.** To let the annotator submit directly from GitHub Pages with no paid server:
-  1. Create a private Google Sheet, open **Extensions -> Apps Script**, and paste the script below.
-  2. Click **Deploy -> New deployment -> Web app** (Execute as: **Me**, Who has access: **Anyone**).
-  3. Copy the deployment URL into `SUBMIT_URL` inside `config.js`.
-
-```javascript
-function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  var body = e.postData ? e.postData.contents : "{}";
-  var data = JSON.parse(body);
-  sheet.appendRow([
-    new Date(),
-    data.annotator || "anonymous",
-    data.answeredCount || 0,
-    data.totalItems || 0,
-    body
-  ]);
-  return ContentService.createTextOutput(JSON.stringify({ ok: true }))
-    .setMimeType(ContentService.MimeType.JSON);
-}
-```
+* **Automatic browser saving.** Every selection saves to `localStorage` under the entered annotator name.
+* **Backup and restore.** Use **Save Backup** and **Load Backup** to move progress between machines.
+* **Download results.** Click **Download Results** to export both `.json` and `.csv` annotation tables.

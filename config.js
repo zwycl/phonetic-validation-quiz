@@ -4,5 +4,5 @@
 window.QUIZ_CONFIG = {
   SUBMIT_URL: "",
   CONTACT_EMAIL: "",
-  PROJECT_TITLE: "Phonetic Label Validation Quiz (600 Items)",
+  PROJECT_TITLE: "Phonetic Listening Quiz (340 Items)",
 };

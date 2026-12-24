@@ -1,20 +1,20 @@
-/* Phonetic Label Validation Quiz (Static GitHub Pages App)
- * - Web Audio API lossless FLAC playback (zoomed ±0.45 s target window + full utterance + 0.5x slow mode)
- * - Live Canvas oscillogram + Praat-style 0-8 kHz wideband spectrogram with shaded target segment
- * - Automatic browser localStorage persistence + Save/Load JSON backup + CSV/JSON download + optional online upload
+/* Phonetic Listening Quiz (Static Blind Quiz App)
+ * - 340 interleaved speech items across 34 sets of 10 with per-item randomized IPA buttons
+ * - Web Audio API lossless WAV playback, wideband 0-8 kHz spectrogram,
+ *   automatic localStorage persistence, Save/Load JSON backup, and CSV/JSON export
  */
 (function () {
   "use strict";
 
   const ZOOM_HALF = 0.45; // seconds on each side of t_mid
-  const STORAGE_PREFIX = "stellasaurus_phonetic_quiz_v52_300:";
-  const META_KEY = "stellasaurus_phonetic_quiz_v52_300_meta";
+  const STORAGE_PREFIX = "phonetic_listening_quiz_340:";
+  const META_KEY = "phonetic_listening_quiz_340_meta";
 
   const state = {
     data: null,
     itemsById: new Map(),
     roundsByIdx: new Map(),
-    currentIdx: 0, // 0..499
+    currentIdx: 0,
     annotator: "",
     answers: {}, // item_id -> { choice, note, ts, replays_zoom, replays_full }
     slowMode: false,
@@ -24,7 +24,7 @@
     activeSource: null,
     activeHtmlAudio: null,
     playAnimId: null,
-    playInfo: null, // { startCtxTime, offsetSec, rate, endSec, htmlAudio }
+    playInfo: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -66,7 +66,7 @@
       localStorage.setItem(
         storageKey(),
         JSON.stringify({
-          version: state.data ? state.data.version : "v5.2",
+          version: state.data ? state.data.version : "wave2-ruleless-340",
           annotator: state.annotator,
           currentIdx: state.currentIdx,
           updatedAt: new Date().toISOString(),
@@ -122,7 +122,6 @@
     const blobUrl = URL.createObjectURL(new Blob([arr], { type: "audio/wav" }));
     const buf = await ctx.decodeAudioData(arr.slice(0));
     const entry = { buf, blobUrl };
-    // Keep cache bounded to ~40 clips
     if (state.bufferCache.size > 40) {
       const firstKey = state.bufferCache.keys().next().value;
       const old = state.bufferCache.get(firstKey);
@@ -165,7 +164,6 @@
     return [w0, w1];
   }
 
-  // Fast radix-2 Cooley-Tukey FFT for wideband spectrogram rendering
   function fftRadix2(re, im) {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) {
@@ -218,7 +216,6 @@
     const s1 = Math.min(ch.length, Math.ceil(w1 * sr));
     const segLen = Math.max(1, s1 - s0);
 
-    // Recompute static waveform + spectrogram image only when item changes
     if (cachedSpecItemId !== item.id) {
       const off = document.createElement("canvas");
       off.width = W;
@@ -227,7 +224,6 @@
       g.fillStyle = "#ffffff";
       g.fillRect(0, 0, W, H);
 
-      // 1. Spectrogram (Praat-style wideband: 256-pt FFT ~16 ms at 16 kHz, 0..8 kHz)
       const nfft = 256;
       const half = nfft / 2;
       const maxFreq = Math.min(8000, sr / 2);
@@ -246,7 +242,6 @@
         const start = center - (nfft >> 1);
         for (let k = 0; k < nfft; k++) {
           const idx = start + k;
-          // Mild pre-emphasis (+6 dB/oct) for crisp Praat-like formants and fricatives
           const cur = idx >= 0 && idx < ch.length ? ch[idx] : 0;
           const prev = idx - 1 >= 0 && idx - 1 < ch.length ? ch[idx - 1] : cur;
           re[k] = (cur - 0.95 * prev) * hann[k];
@@ -262,7 +257,7 @@
         }
       }
 
-      const dynRange = 58.0; // Praat default ~50-60 dB dynamic range
+      const dynRange = 58.0;
       const imgData = g.createImageData(W, specH);
       const px = imgData.data;
       for (let x = 0; x < W; x++) {
@@ -281,7 +276,6 @@
       }
       g.putImageData(imgData, 0, specY);
 
-      // 2. Oscillogram (Waveform)
       g.fillStyle = "#f8fafc";
       g.fillRect(0, 0, W, waveH);
       let peak = 1e-4;
@@ -307,11 +301,9 @@
       }
       g.stroke();
 
-      // Divider line
       g.fillStyle = "#cbd5e1";
       g.fillRect(0, waveH, W, 4);
 
-      // Frequency axis labels on spectrogram
       g.font = "10.5px ui-monospace, Menlo, monospace";
       g.fillStyle = "rgba(15, 23, 42, 0.72)";
       for (const khz of [2, 4, 6]) {
@@ -326,7 +318,6 @@
         g.fillText(`${khz} kHz`, 5, y - 3);
       }
 
-      // Target segment shaded highlight + red midpoint cursor
       const tx0 = ((item.t_start - w0) / (w1 - w0)) * W;
       const tx1 = ((item.t_end - w0) / (w1 - w0)) * W;
       const tmx = ((item.t_mid - w0) / (w1 - w0)) * W;
@@ -344,11 +335,10 @@
       g.lineTo(tmx, H);
       g.stroke();
 
-      // Target symbol tag on top
       g.fillStyle = "#dc2626";
       g.font = "bold 12px var(--ipa-font), sans-serif";
       const lbl = `[${item.target_written}]`;
-      g.fillText(lbl, Math.min(W - 36, Math.max(4, tmx + 5)), 14);
+      g.fillText(lbl, Math.min(W - 42, Math.max(4, tmx + 5)), 14);
 
       cachedSpecImage = off;
       cachedSpecItemId = item.id;
@@ -357,7 +347,6 @@
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(cachedSpecImage, 0, 0);
 
-    // Optional live playhead line
     if (playheadSec !== null && playheadSec >= w0 && playheadSec <= w1) {
       const pxPos = ((playheadSec - w0) / (w1 - w0)) * W;
       ctx.strokeStyle = "#2563eb";
@@ -388,7 +377,6 @@
       }
       const endSec = Math.min(buf.duration, startSec + durSec);
 
-      // Track replay counts inside item answer slot if already answered (or temporary counter)
       item._replays = item._replays || { zoom: 0, full: 0 };
       if (mode === "zoom") item._replays.zoom += 1;
       else item._replays.full += 1;
@@ -398,7 +386,6 @@
       }
 
       if (state.slowMode) {
-        // Pitch- and formant-preserving 0.5x playback via browser native WSOLA / CoreAudio TimePitch
         const audioEl = getHtmlAudio();
         if (audioEl.src !== entry.blobUrl) {
           audioEl.src = entry.blobUrl;
@@ -471,20 +458,25 @@
     }
   }
 
-  function highlightBrackets(str) {
-    return str
+  function escHtml(str) {
+    return String(str ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\[([^\]]+)\]/g, '<span class="ipa-target">$1</span>');
+      .replace(/>/g, "&gt;");
+  }
+
+  function highlightBrackets(str) {
+    return escHtml(str).replace(/\[([^\]]+)\]/g, '<span class="ipa-target">$1</span>');
   }
 
   function highlightDoubleBrackets(str) {
-    return String(str || "—")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\[\[([^\]]+)\]\]/g, '<span class="ortho-target">$1</span>');
+    return escHtml(str || "—").replace(/\[\[([^\]]+)\]\]/g, '<span class="ortho-target">$1</span>');
+  }
+
+  function formatChoiceLabel(sym) {
+    if (sym === "OTHER_UNCLEAR") return "Other / Unclear";
+    if (sym.endsWith("_WEAK")) return `[${sym.slice(0, -5)}] weak`;
+    return `[${sym}]`;
   }
 
   function countAnswered() {
@@ -502,12 +494,6 @@
     let completedRounds = 0;
 
     for (const rd of state.data.rounds) {
-      if (state.data.rounds.length > 20 && (rd.round_idx === 1 || rd.round_idx === 21)) {
-        const hdr = document.createElement("div");
-        hdr.className = "sidebar-part-label";
-        hdr.textContent = rd.round_idx === 1 ? "Part 1 (Rounds 01–20)" : "Part 2 (Rounds 21–40)";
-        list.appendChild(hdr);
-      }
       let done = 0;
       for (const id of rd.item_ids) {
         if (state.answers[id] && state.answers[id].choice) done++;
@@ -516,8 +502,8 @@
       if (isDone) completedRounds++;
       const btn = document.createElement("button");
       btn.className = "round-item" + (rd.round_idx === curItem.round_idx ? " current" : "") + (isDone ? " complete" : "");
-      const shortTitle = `R${String(rd.round_idx).padStart(2, "0")} · ${rd.lang_name} (${rd.proposed_rule})`;
-      btn.innerHTML = `<span>${shortTitle}</span><span class="rcount">${done}/${rd.item_ids.length}${isDone ? " ✓" : ""}</span>`;
+      const shortTitle = rd.title || `Set ${String(rd.round_idx).padStart(2, "0")}`;
+      btn.innerHTML = `<span>${escHtml(shortTitle)}</span><span class="rcount">${done}/${rd.item_ids.length}${isDone ? " ✓" : ""}</span>`;
       btn.onclick = () => {
         const firstUnans = rd.item_ids.find((id) => !(state.answers[id] && state.answers[id].choice));
         const targetId = firstUnans || rd.item_ids[0];
@@ -533,6 +519,9 @@
     $("overallBadge").classList.toggle("done", totalDone === total);
     $("progressFill").style.width = `${(100 * totalDone) / Math.max(1, total)}%`;
     $("roundsDoneCount").textContent = `${completedRounds}/${state.data.rounds.length}`;
+    if ($("sidebarTitle") && state.data.rounds.length) {
+      $("sidebarTitle").textContent = `${state.data.rounds.length} Sets (${state.data.rounds[0].item_ids.length} each)`;
+    }
   }
 
   async function renderCurrentItem() {
@@ -541,30 +530,31 @@
     const round = state.roundsByIdx.get(item.round_idx);
     const ans = state.answers[item.id] || {};
 
-    $("langPill").textContent = `${item.lang_name} (${item.lang_code})`;
-    $("itemPill").textContent = `Round ${item.round_idx}/${state.data.rounds.length} · Item ${item.item_in_round}/${round.item_ids.length} (Global ${state.currentIdx + 1}/${state.data.items.length})`;
-    $("ctxPill").textContent = `${item.context_label} [${item.context_cell}]`;
+    $("langPill").textContent = item.lang_name;
+    $("itemPill").textContent = `Set ${item.round_idx}/${state.data.rounds.length} · Item ${item.item_in_round}/${round.item_ids.length} (${state.currentIdx + 1}/${state.data.items.length})`;
     $("timePill").textContent = `target @ ${item.t_mid.toFixed(2)} s / ${item.dur.toFixed(2)} s`;
 
-    $("ruleHeader").textContent = `Proposed contrast: ${item.proposed_rule}`;
-    $("ruleDesc").textContent = item.rule_description;
-    if (item.text_is_excerpt) {
-      $("orthoLabel").textContent = item.text_has_word_highlight
-        ? "Utterance text (full sentence, 8 s audio excerpt, highlighted word contains target)"
-        : "Utterance text (full sentence, 8 s audio excerpt)";
-    } else if (item.text_has_word_highlight) {
-      $("orthoLabel").textContent = "Utterance text (highlighted word contains target)";
-    } else {
-      $("orthoLabel").textContent = "Utterance text";
+    const hasOrtho = Boolean((item.orthographic_marked || item.orthographic_text || "").trim());
+    const orthoDet = $("orthoDetails");
+    orthoDet.classList.toggle("hidden", !hasOrtho);
+    orthoDet.open = false;
+    if (hasOrtho) {
+      if (item.text_is_excerpt) {
+        $("orthoLabel").textContent = "Show utterance text (optional · 8 s audio excerpt)";
+      } else {
+        $("orthoLabel").textContent = "Show utterance text (optional)";
+      }
+      $("orthoText").innerHTML = highlightDoubleBrackets(item.orthographic_marked || item.orthographic_text);
     }
-    $("orthoText").innerHTML = highlightDoubleBrackets(item.orthographic_marked || item.orthographic_text || "—");
+
     $("ipaLocal").innerHTML = highlightBrackets(item.local_ipa);
     $("ipaFull").innerHTML = highlightBrackets(item.full_ipa);
 
-    // Build choice buttons (round.choices + Other / Unclear)
+    // Per-item choices (falls back to round.choices) + Other / Unclear
     const grid = $("choicesGrid");
     grid.innerHTML = "";
-    const allChoices = [...round.choices, { sym: "OTHER_UNCLEAR", desc: "neither option / too noisy / alignment off" }];
+    const baseChoices = (item.choices && item.choices.length) ? item.choices : (round.choices || []);
+    const allChoices = [...baseChoices, { sym: "OTHER_UNCLEAR", desc: "other sound (type IPA in note) / too noisy / alignment off" }];
     allChoices.forEach((ch, i) => {
       const isOther = ch.sym === "OTHER_UNCLEAR";
       const keyLabel = isOther ? "0" : String(i + 1);
@@ -573,10 +563,10 @@
       btn.dataset.choice = ch.sym;
       btn.innerHTML = `
         <div class="choice-top">
-          <span class="choice-sym">${isOther ? "Other / Unclear" : `[${ch.sym}]`}</span>
+          <span class="choice-sym">${escHtml(formatChoiceLabel(ch.sym))}</span>
           <span class="choice-key">${keyLabel}</span>
         </div>
-        <div class="choice-desc">${ch.desc}</div>
+        <div class="choice-desc">${escHtml(ch.desc)}</div>
       `;
       btn.onclick = () => selectChoice(ch.sym);
       grid.appendChild(btn);
@@ -586,7 +576,6 @@
     $("prevBtn").disabled = state.currentIdx === 0;
     $("nextBtn").disabled = state.currentIdx === state.data.items.length - 1;
 
-    // Dot strip for current round
     const strip = $("dotStrip");
     strip.innerHTML = "";
     round.item_ids.forEach((id, k) => {
@@ -602,7 +591,6 @@
     renderSidebar();
     saveLocalProgress();
 
-    // Load & draw spectrogram
     $("audioStatus").textContent = "Loading lossless audio…";
     try {
       const buf = await loadAudioBuffer(item.audio);
@@ -630,22 +618,27 @@
     saveLocalProgress();
     renderSidebar();
 
-    // Highlight selected button immediately
     document.querySelectorAll(".choice-btn").forEach((b) => {
       b.classList.toggle("selected", b.dataset.choice === sym);
     });
     const round = state.roundsByIdx.get(item.round_idx);
     const doneInRound = round.item_ids.filter((id) => state.answers[id]?.choice).length;
     if (doneInRound === round.item_ids.length) {
-      showToast(`Round ${item.round_idx} complete (${doneInRound}/${round.item_ids.length})!`);
+      showToast(`Set ${item.round_idx} complete (${doneInRound}/${round.item_ids.length})!`);
+    }
+
+    const dots = $("dotStrip").querySelectorAll(".dot");
+    if (dots[item.item_in_round - 1]) dots[item.item_in_round - 1].classList.add("answered");
+
+    // Pause auto-advance on OTHER_UNCLEAR so annotators can type custom IPA into the note box
+    if (sym === "OTHER_UNCLEAR") {
+      $("noteInput").focus();
+      showToast("Saved Other/Unclear — type the IPA symbol or note below, then press Next →");
+      return;
     }
 
     if (state.autoAdvance && state.currentIdx < state.data.items.length - 1) {
       setTimeout(() => goToItem(state.currentIdx + 1), 180);
-    } else {
-      // Refresh dot strip
-      const dots = $("dotStrip").querySelectorAll(".dot");
-      if (dots[item.item_in_round - 1]) dots[item.item_in_round - 1].classList.add("answered");
     }
   }
 
@@ -681,27 +674,25 @@
   function exportBackupJson() {
     const payload = buildExportPayload();
     const slug = (payload.annotator || "anonymous").replace(/[^a-z0-9_-]+/gi, "_");
-    downloadFile(`phonetic_quiz_backup_${slug}_${payload.answeredCount}of${payload.totalItems}.json`, JSON.stringify(payload, null, 2), "application/json");
+    downloadFile(`phonetic_quiz_wave2_backup_${slug}_${payload.answeredCount}of${payload.totalItems}.json`, JSON.stringify(payload, null, 2), "application/json");
     showToast("Saved backup JSON file to your computer.");
   }
 
   function exportFinalResults() {
     const payload = buildExportPayload();
     const slug = (payload.annotator || "anonymous").replace(/[^a-z0-9_-]+/gi, "_");
-    // 1. Download JSON (exact full archive for score_annotations.py)
-    downloadFile(`phonetic_annotations_${slug}_${payload.answeredCount}of${payload.totalItems}.json`, JSON.stringify(payload, null, 2), "application/json");
-    // 2. Also build & download spreadsheet-friendly CSV
+    downloadFile(`phonetic_annotations_wave2_${slug}_${payload.answeredCount}of${payload.totalItems}.json`, JSON.stringify(payload, null, 2), "application/json");
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const rows = [["item_id", "round_id", "lang", "proposed_rule", "context_cell", "choice", "note", "replays_zoom", "replays_full", "timestamp"].join(",")];
+    const rows = [["item_id", "set_id", "lang", "choice", "note", "replays_zoom", "replays_full", "timestamp"].join(",")];
     for (const it of state.data.items) {
       const a = state.answers[it.id] || {};
       rows.push([
-        it.id, it.round_id, it.lang_code, it.proposed_rule, it.context_cell,
+        it.id, it.round_id, it.lang_code,
         a.choice || "", a.note || "", a.replays_zoom || 0, a.replays_full || 0, a.ts || "",
       ].map(esc).join(","));
     }
     setTimeout(() => {
-      downloadFile(`phonetic_annotations_${slug}_${payload.answeredCount}of${payload.totalItems}.csv`, rows.join("\n") + "\n", "text/csv;charset=utf-8");
+      downloadFile(`phonetic_annotations_wave2_${slug}_${payload.answeredCount}of${payload.totalItems}.csv`, rows.join("\n") + "\n", "text/csv;charset=utf-8");
     }, 300);
     showToast(`Downloaded JSON + CSV (${payload.answeredCount}/${payload.totalItems} answered). Send either file back!`);
   }
@@ -788,10 +779,9 @@
             state.annotator = obj.annotator;
             $("annotatorInput").value = obj.annotator;
           }
-          // Merge loaded answers cleanly
           let merged = 0;
           for (const [k, v] of Object.entries(obj.answers)) {
-            if (v && v.choice) {
+            if (v && v.choice && state.itemsById.has(k)) {
               state.answers[k] = v;
               merged++;
             }
@@ -810,7 +800,6 @@
     $("exportCsvBtn").onclick = exportFinalResults;
     $("uploadOnlineBtn").onclick = uploadOnline;
 
-    // Click spectrogram to play from clicked position inside zoom window
     $("vizCanvas").onclick = (e) => {
       const rect = e.target.getBoundingClientRect();
       const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -819,7 +808,6 @@
       playClip("zoom", w0 + frac * (w1 - w0));
     };
 
-    // Keyboard shortcuts (ignored when typing inside inputs)
     document.addEventListener("keydown", (e) => {
       if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
       if (e.code === "Space") {
@@ -837,7 +825,7 @@
       } else if (e.key === "ArrowRight" || e.key === "Enter") {
         e.preventDefault();
         goToItem(state.currentIdx + 1);
-      } else if (e.key >= "1" && e.key <= "5") {
+      } else if (e.key >= "1" && e.key <= "6") {
         const btns = Array.from(document.querySelectorAll(".choice-btn")).filter((b) => b.dataset.choice !== "OTHER_UNCLEAR");
         const idx = Number(e.key) - 1;
         if (btns[idx]) {

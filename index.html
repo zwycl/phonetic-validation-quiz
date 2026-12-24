@@ -3,18 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Phonetic Label Validation Quiz (600 Items)</title>
+  <title>Phonetic Listening Quiz (340 Items)</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <h1 id="projectTitle">Phonetic Label Validation Quiz</h1>
-      <span id="overallBadge" class="badge">0 / 600 done</span>
-      <nav class="site-tabs" aria-label="Site sections">
-        <a class="site-tab active" href="index.html">Validation Quiz</a>
-        <a class="site-tab" href="deletion-bias.html">Deletion Bias Explorer</a>
-      </nav>
+      <h1 id="projectTitle">Phonetic Listening Quiz (340 Items)</h1>
+      <span id="overallBadge" class="badge">0 / 340 done</span>
     </div>
     <div class="toolbar">
       <input id="annotatorInput" class="annotator-input" type="text" placeholder="Your name / ID" aria-label="Annotator name" />
@@ -31,8 +27,8 @@
   <main class="layout">
     <aside class="sidebar">
       <div class="sidebar-header">
-        <h2>40 Rounds (15 each)</h2>
-        <span id="roundsDoneCount" class="rcount">0/40</span>
+        <h2 id="sidebarTitle">34 Sets (10 each)</h2>
+        <span id="roundsDoneCount" class="rcount">0/34</span>
       </div>
       <div id="roundList"></div>
     </aside>
@@ -41,25 +37,25 @@
       <div class="card-meta">
         <div class="meta-pills">
           <span id="langPill" class="pill lang">Loading…</span>
-          <span id="itemPill" class="pill">Item 1 / 600</span>
-          <span id="ctxPill" class="pill">Context</span>
+          <span id="itemPill" class="pill">Item 1 / 340</span>
           <span id="timePill" class="pill">0.00 s</span>
         </div>
         <div id="savedIndicator" class="badge done hidden">Saved locally</div>
       </div>
 
       <div class="rule-box">
-        <div class="rule-title" id="ruleHeader">Proposed contrast</div>
-        <p class="rule-desc" id="ruleDesc">Loading quiz items…</p>
+        <p class="rule-desc" id="ruleDesc">Listen to the highlighted [?] segment in the amber band and select the IPA symbol that best matches what the speaker actually produced.</p>
       </div>
 
       <div class="ipa-box">
-        <div class="ipa-label" id="orthoLabel">Utterance text</div>
-        <div class="ortho-text" id="orthoText">—</div>
-        <div class="ipa-label">Target segment in local context (highlighted symbol)</div>
+        <div class="ipa-label">Target slot in local context</div>
         <div class="ipa-local" id="ipaLocal">—</div>
         <div class="ipa-label">Full utterance IPA</div>
         <div class="ipa-full" id="ipaFull">—</div>
+        <details id="orthoDetails" class="ortho-details hidden">
+          <summary id="orthoLabel">Show utterance text (optional)</summary>
+          <div class="ortho-text" id="orthoText">—</div>
+        </details>
       </div>
 
       <div class="viz-wrap">
@@ -78,7 +74,7 @@
       <div class="choices-grid" id="choicesGrid"></div>
 
       <div class="note-row">
-        <input id="noteInput" type="text" placeholder="Optional phonetic note (e.g., background noise, alignment offset, intermediate quality)…" />
+        <input id="noteInput" type="text" placeholder="Optional phonetic note or exact IPA if choosing Other (e.g., [ɽ], noise, alignment offset)…" />
       </div>
 
       <div class="nav-row">
@@ -104,7 +100,7 @@
         <kbd>Space</kbd> Play target &nbsp;·&nbsp;
         <kbd>F</kbd> Play full clip &nbsp;·&nbsp;
         <kbd>S</kbd> Toggle 0.5× speed &nbsp;·&nbsp;
-        <kbd>1</kbd>–<kbd>5</kbd> Choose sound &nbsp;·&nbsp;
+        <kbd>1</kbd>–<kbd>6</kbd> Choose sound &nbsp;·&nbsp;
         <kbd>0</kbd> Other / Unclear &nbsp;·&nbsp;
         <kbd>←</kbd>/<kbd>→</kbd> Navigate
       </div>
