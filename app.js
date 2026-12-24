@@ -1,5 +1,5 @@
 /* Phonetic Listening Quiz (Static Blind Quiz App)
- * - 340 interleaved speech items across 34 sets of 10 with per-item randomized IPA buttons
+ * - 340 speech items across 34 shuffled sound sets of 10 with per-item randomized IPA buttons
  * - Web Audio API lossless WAV playback, wideband 0-8 kHz spectrogram,
  *   automatic localStorage persistence, Save/Load JSON backup, and CSV/JSON export
  */
@@ -7,8 +7,8 @@
   "use strict";
 
   const ZOOM_HALF = 0.45; // seconds on each side of t_mid
-  const STORAGE_PREFIX = "phonetic_listening_quiz_340:";
-  const META_KEY = "phonetic_listening_quiz_340_meta";
+  const STORAGE_PREFIX = "phonetic_listening_quiz_sets_340:";
+  const META_KEY = "phonetic_listening_quiz_sets_340_meta";
 
   const state = {
     data: null,
@@ -66,7 +66,7 @@
       localStorage.setItem(
         storageKey(),
         JSON.stringify({
-          version: state.data ? state.data.version : "wave2-ruleless-340",
+          version: state.data ? state.data.version : "wave2-ruleless-sets-340",
           annotator: state.annotator,
           currentIdx: state.currentIdx,
           updatedAt: new Date().toISOString(),
@@ -337,7 +337,7 @@
 
       g.fillStyle = "#dc2626";
       g.font = "bold 12px var(--ipa-font), sans-serif";
-      const lbl = `[${item.target_written}]`;
+      const lbl = "[?]";
       g.fillText(lbl, Math.min(W - 42, Math.max(4, tmx + 5)), 14);
 
       cachedSpecImage = off;
@@ -502,8 +502,9 @@
       if (isDone) completedRounds++;
       const btn = document.createElement("button");
       btn.className = "round-item" + (rd.round_idx === curItem.round_idx ? " current" : "") + (isDone ? " complete" : "");
-      const shortTitle = rd.title || `Set ${String(rd.round_idx).padStart(2, "0")}`;
-      btn.innerHTML = `<span>${escHtml(shortTitle)}</span><span class="rcount">${done}/${rd.item_ids.length}${isDone ? " ✓" : ""}</span>`;
+      const setNum = String(rd.round_idx).padStart(2, "0");
+      const soundsLbl = rd.sounds_label || rd.title || `Set ${setNum}`;
+      btn.innerHTML = `<span class="round-label"><span class="round-num">${escHtml(setNum)}</span><span class="round-sounds">${escHtml(soundsLbl)}</span></span><span class="rcount">${done}/${rd.item_ids.length}${isDone ? " ✓" : ""}</span>`;
       btn.onclick = () => {
         const firstUnans = rd.item_ids.find((id) => !(state.answers[id] && state.answers[id].choice));
         const targetId = firstUnans || rd.item_ids[0];
@@ -530,21 +531,22 @@
     const round = state.roundsByIdx.get(item.round_idx);
     const ans = state.answers[item.id] || {};
 
-    $("langPill").textContent = item.lang_name;
+    $("langPill").textContent = "Language: " + item.lang_name;
     $("itemPill").textContent = `Set ${item.round_idx}/${state.data.rounds.length} · Item ${item.item_in_round}/${round.item_ids.length} (${state.currentIdx + 1}/${state.data.items.length})`;
     $("timePill").textContent = `target @ ${item.t_mid.toFixed(2)} s / ${item.dur.toFixed(2)} s`;
 
     const hasOrtho = Boolean((item.orthographic_marked || item.orthographic_text || "").trim());
-    const orthoDet = $("orthoDetails");
-    orthoDet.classList.toggle("hidden", !hasOrtho);
-    orthoDet.open = false;
+    const orthoTextEl = $("orthoText");
     if (hasOrtho) {
-      if (item.text_is_excerpt) {
-        $("orthoLabel").textContent = "Show utterance text (optional · 8 s audio excerpt)";
-      } else {
-        $("orthoLabel").textContent = "Show utterance text (optional)";
-      }
-      $("orthoText").innerHTML = highlightDoubleBrackets(item.orthographic_marked || item.orthographic_text);
+      $("orthoLabel").textContent = item.text_is_excerpt
+        ? "Utterance text (8 s audio excerpt)"
+        : "Utterance text";
+      orthoTextEl.classList.remove("ortho-empty");
+      orthoTextEl.innerHTML = highlightDoubleBrackets(item.orthographic_marked || item.orthographic_text);
+    } else {
+      $("orthoLabel").textContent = "Utterance text";
+      orthoTextEl.classList.add("ortho-empty");
+      orthoTextEl.textContent = "Not available for this recording";
     }
 
     $("ipaLocal").innerHTML = highlightBrackets(item.local_ipa);
